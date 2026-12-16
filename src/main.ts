@@ -3,6 +3,7 @@ import { Controller, type Snapshot } from './controller';
 import { type Level } from './engine';
 import './characters.css';
 import { restartIcon } from './icons';
+import { awardGamePoints, mountPointsPanel } from './points';
 import { CHARACTERS, cardLabel, faceContent, mountCharacters, portrait } from './characters';
 import { emptySave, load, persist, saveScore, isBetter, type Store } from './storage';
 import { challengeKey, dailyRandom, utc8DateKey } from './daily';
@@ -27,6 +28,7 @@ app.innerHTML = `
   <dialog id="rules" aria-labelledby="rules-title"><button class="close-dialog" data-close aria-label="关闭玩法说明">×</button><div class="dialog-eyebrow">HOW TO PLAY</div><h2 id="rules-title">两张一样，就是一对。</h2><ol class="rules-list"><li><b>翻开看看</b><span>点击任意两张卡片，记住人物头像、名字与位置。</span></li><li><b>找到伙伴</b><span>人物相同就会留下，不同则盖回去。翻牌过程中请稍等片刻。</span></li><li><b>全部碰面</b><span>找齐所有配对即完成。每翻开第二张计 1 步，从首张开始计时。</span></li></ol><p class="rules-foot">Tab 选择卡片，Enter 或空格翻开。最佳成绩优先比较步数，同步数时比较用时；按难度分别保存在当前浏览器。中途进度不保存。</p><button class="primary-button" data-close>明白了，开始翻牌</button></dialog>
   <dialog id="result" aria-labelledby="result-title"><button class="close-dialog" data-close aria-label="关闭完成结算">×</button><div class="result-art" aria-hidden="true">${[CHARACTERS[1], CHARACTERS[7], CHARACTERS[0]].map(character => `<img src="${portrait(character)}" alt="${character.name}">`).join('')}</div><div class="dialog-eyebrow">ALL MATCHED!</div><h2 id="result-title">所有伙伴，都碰面啦！</h2><p id="result-message"></p><p id="result-score" class="result-score"></p><button id="again" class="primary-button">再碰一局 ${restartIcon}</button><button class="text-button" data-close>留在棋盘看看</button></dialog>
 `;
+mountPointsPanel('memory-match');
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const board = $('#board');
 const rules = $<HTMLDialogElement>('#rules');
@@ -85,6 +87,7 @@ function render({ game, elapsed }: Snapshot) {
   $('#best').textContent = best ? `${daily ? '今日' : '本档'}最佳  ${best.moves} 步 · ${formatTime(best.seconds)} · 错误 ${best.moves - game.level} 次` : '本档还没有纪录，来创造第一个吧。';
 }
 const controller = new Controller(render, snapshot => {
+  awardGamePoints('memory-match', `${challengeDay}:${snapshot.game.level}:${Date.now()}`);
   const { game, elapsed } = snapshot;
   const score = { moves: game.moves, seconds: elapsed };
   const record = isBetter(score, save.best[game.level]);
