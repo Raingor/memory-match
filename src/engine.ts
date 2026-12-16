@@ -3,7 +3,7 @@ export type Level = typeof LEVELS[number];
 export interface Card { readonly id: number; readonly symbol: number; readonly matched: boolean }
 export interface Game {
   readonly level: Level; readonly cards: readonly Card[]; readonly open: readonly number[];
-  readonly moves: number; readonly pairs: number; readonly phase: 'ready' | 'playing' | 'resolving' | 'complete';
+  readonly moves: number; readonly pairs: number; readonly mistakes: number; readonly phase: 'ready' | 'playing' | 'resolving' | 'complete';
 }
 export function createGame(level: Level, random: () => number = Math.random): Game {
   if (!LEVELS.includes(level)) throw new Error('Unsupported level');
@@ -14,7 +14,7 @@ export function createGame(level: Level, random: () => number = Math.random): Ga
     const j = Math.floor(value * (i + 1));
     [symbols[i], symbols[j]] = [symbols[j], symbols[i]];
   }
-  return { level, cards: symbols.map((symbol, id) => ({ id, symbol, matched: false })), open: [], moves: 0, pairs: 0, phase: 'ready' };
+  return { level, cards: symbols.map((symbol, id) => ({ id, symbol, matched: false })), open: [], moves: 0, pairs: 0, mistakes: 0, phase: 'ready' };
 }
 export function flip(game: Game, id: number): Game {
   if (game.phase === 'resolving' || game.phase === 'complete') return game;
@@ -29,5 +29,5 @@ export function resolve(game: Game): Game {
   const match = game.cards[a].symbol === game.cards[b].symbol;
   const pairs = game.pairs + Number(match);
   return { ...game, cards: match ? game.cards.map(card => card.id === a || card.id === b ? { ...card, matched: true } : card) : game.cards,
-    pairs, open: [], phase: pairs === game.level ? 'complete' : 'playing' };
+    pairs, mistakes: game.mistakes + Number(!match), open: [], phase: pairs === game.level ? 'complete' : 'playing' };
 }

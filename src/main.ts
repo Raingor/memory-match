@@ -5,6 +5,7 @@ import './characters.css';
 import { restartIcon } from './icons';
 import { CHARACTERS, cardLabel, faceContent, mountCharacters, portrait } from './characters';
 import { emptySave, load, persist, saveScore, isBetter, type Store } from './storage';
+import { challengeKey, dailyRandom, utc8DateKey } from './daily';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
@@ -15,6 +16,8 @@ app.innerHTML = `
     <section class="game-area" aria-label="记忆翻牌游戏">
       <div class="game-toolbar"><div class="difficulty" role="group" aria-label="选择难度"><button data-level="6" aria-pressed="true">轻松 <span>6 对</span></button><button data-level="8" aria-pressed="false">专注 <span>8 对</span></button><button data-level="12" aria-pressed="false">挑战 <span>12 对</span></button></div><button id="restart" class="restart-button">${restartIcon}<span>洗牌重开</span></button></div>
       <div class="playmat"><div class="session-line"><div class="session-stats"><span><b id="moves">0</b> 步</span><span class="stat-divider"></span><span><b id="timer">00:00</b><span class="sr-only"> 用时</span></span></div><span id="pair-count">已找到 <b>0 / 6</b> 对</span></div><div id="board" class="board" aria-label="翻牌棋盘"></div><div class="mat-caption"><span class="small-spark" aria-hidden="true">✳</span><span id="hint">从任意一张开始，慢慢来就好。</span></div></div>
+      <div class="challenge-picker"><label for="mode">练习方式</label><select id="mode"><option value="classic">随机翻牌</option><option value="daily">每日同牌序</option></select><span id="challenge-day"></span><span>错误配对 <b id="mistakes">0</b> 次</span></div>
+      <p class="footer-note">每日挑战按 UTC+8 零点换牌；难度和每日成绩分别保存。</p>
       <div class="below-board"><span class="best-mark" aria-hidden="true">♧</span><span id="best"></span></div>
     </section>
     <p id="storage-notice" class="storage-notice" hidden>本地记录暂不可用，本局仍可正常游玩。</p>
@@ -32,6 +35,12 @@ let storage: Store | null = null;
 try { storage = window.localStorage; } catch { $('#storage-notice').hidden = false; }
 mountCharacters($('#companion'), storage);
 let save = storage ? load(storage) : emptySave();
+let daily = false;
+let challengeDay = utc8DateKey();
+const challengeStore = (): Store | null => storage ? {
+  getItem: key => storage!.getItem(challengeKey(key, daily, challengeDay)),
+  setItem: (key, value) => storage!.setItem(challengeKey(key, daily, challengeDay), value),
+} : null;
 let renderedCards: Snapshot['game']['cards'] | undefined;
 let buttons: HTMLButtonElement[] = [];
 let previousState = '';
@@ -63,6 +72,9 @@ function render({ game, elapsed }: Snapshot) {
     next?.focus({ preventScroll: true });
   }
   $('#moves').textContent = String(game.moves); $('#timer').textContent = formatTime(elapsed);
+  $('#mistakes').textContent = String(game.mistakes);
+  $('#challenge-day').textContent = daily ? `${challengeDay} · UTC+8` : '随机布局';
+  $('#restart').querySelector('span')!.textContent = daily ? '重试今日牌序' : '洗牌重开';
   $('#pair-count').innerHTML = `已找到 <b>${game.pairs} / ${game.level}</b> 对`;
   const hint = game.phase === 'ready' ? '从任意一张开始，慢慢来就好。' : game.phase === 'resolving' ? '让两位伙伴碰个面……' : game.phase === 'complete' ? '全部配对成功！你的记忆力很棒。' : game.open.length ? '记住它的位置，再翻一张。' : '下一对，会藏在哪里？';
   $('#hint').textContent = hint;
@@ -70,30 +82,45 @@ function render({ game, elapsed }: Snapshot) {
   if (state !== previousState) { $('#announcement').textContent = `${hint} 已找到 ${game.pairs} 对，共 ${game.moves} 步。`; previousState = state; }
   document.querySelectorAll<HTMLButtonElement>('button[data-level]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.level) === game.level)));
   const best = save.best[game.level];
-  $('#best').textContent = best ? `本档最佳  ${best.moves} 步 · ${formatTime(best.seconds)}` : '本档还没有纪录，来创造第一个吧。';
+  $('#best').textContent = best ? `${daily ? '今日' : '本档'}最佳  ${best.moves} 步 · ${formatTime(best.seconds)} · 错误 ${best.moves - game.level} 次` : '本档还没有纪录，来创造第一个吧。';
 }
 const controller = new Controller(render, snapshot => {
   const { game, elapsed } = snapshot;
   const score = { moves: game.moves, seconds: elapsed };
   const record = isBetter(score, save.best[game.level]);
   save = saveScore(save, game.level, score);
-  if (storage && !persist(storage, save)) $('#storage-notice').hidden = false;
+  const store = challengeStore();
+  if (store && !persist(store, save)) $('#storage-notice').hidden = false;
   render(snapshot);
   $('#result-message').textContent = record ? '新的本档最佳，值得为自己鼓掌。' : '每一次专注，都有小小的收获。';
-  $('#result-score').textContent = `${game.level} 对伙伴  /  ${game.moves} 步  /  ${formatTime(elapsed)}`;
+  $('#result-score').textContent = `${daily ? challengeDay + ' 每日挑战 · ' : ''}${game.level} 对伙伴  /  ${game.moves} 步  /  ${formatTime(elapsed)} / 错误 ${game.mistakes} 次`;
   result.showModal();
 });
 board.addEventListener('click', event => {
   const button = (event.target as Element).closest<HTMLButtonElement>('[data-card]');
-  if (button) controller.flip(Number(button.dataset.card));
+  if (button) {
+    const cardId = Number(button.dataset.card);
+    if (daily && controller.snapshot.game.phase === 'ready' && challengeDay !== utc8DateKey()) restart();
+    controller.flip(cardId);
+  }
 });
-$('#restart').addEventListener('click', () => controller.restart());
+function restart(level = controller.snapshot.game.level): void {
+  challengeDay = utc8DateKey();
+  const store = challengeStore();
+  save = store ? load(store) : emptySave();
+  controller.restart(level, daily ? dailyRandom(level, challengeDay) : Math.random);
+}
+$('#mode').addEventListener('change', event => {
+  daily = (event.target as HTMLSelectElement).value === 'daily';
+  restart();
+});
+$('#restart').addEventListener('click', () => restart());
 document.querySelectorAll<HTMLButtonElement>('button[data-level]').forEach(button => button.addEventListener('click', () => {
-  if (controller.snapshot.game.level !== Number(button.dataset.level)) controller.restart(Number(button.dataset.level) as Level);
+  if (controller.snapshot.game.level !== Number(button.dataset.level)) restart(Number(button.dataset.level) as Level);
 }));
 $('#help').addEventListener('click', () => rules.showModal());
-$('#again').addEventListener('click', () => { result.close(); controller.restart(); buttons[0].focus(); });
+$('#again').addEventListener('click', () => { result.close(); restart(); buttons[0].focus(); });
 document.querySelectorAll<HTMLButtonElement>('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog')!.close()));
 for (const dialog of [rules, result]) dialog.addEventListener('click', event => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } });
 window.addEventListener('pagehide', () => controller.destroy());
-controller.restart();
+restart();

@@ -29,8 +29,8 @@ export class Controller {
     if (this.pending !== undefined) this.time.clearTimeout(this.pending);
     this.ticker = undefined; this.pending = undefined;
   }
-  restart(level: Level = this.game.level) {
-    this.cancel(); this.game = createGame(level, this.random); this.elapsed = 0; this.startedAt = null; this.emit();
+  restart(level: Level = this.game.level, random: () => number = this.random) {
+    this.cancel(); this.game = createGame(level, random); this.elapsed = 0; this.startedAt = null; this.emit();
   }
   flip(id: number) {
     const next = flip(this.game, id);
